@@ -115,6 +115,8 @@ export default class Webtorrent extends Intersection() {
       if (!this.hasAttribute('updating')) this.updateHeight()
     }
 
+    // open the details initially when the torrent is from own message
+    this.detailsManualInteraction = this.hasAttribute('manual-interaction')
     this.detailsClickEventListener = event => (this.detailsManualInteraction = true)
 
     this.dblclickEventListener = event => {
@@ -762,7 +764,7 @@ export default class Webtorrent extends Intersection() {
     progressTarget.setAttribute('max', '100')
     this.progressBar.appendChild(progressTarget)
     this.fileNameEl.textContent = this.fileName
-    this.details.setAttribute('open', '')
+    if (!this.detailsManualInteraction) this.details.setAttribute('open', '')
     // get torrent
     return new Promise((resolve, reject) => {
       this.renderReject = reject
