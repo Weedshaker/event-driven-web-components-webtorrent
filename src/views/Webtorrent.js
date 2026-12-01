@@ -1018,7 +1018,9 @@ export default class Webtorrent extends Intersection() {
         this.wasStreaming = true
         // decrypt on each iteration the requested chunks
         cb((async function * () {
-          const [, start, end] = (/bytes=(\d+)-(\d*)/.exec(req?.headers?.range) || []).map(num => Number(num))
+          const match = /bytes=(\d+)-(\d*)/.exec(req?.headers?.range || '')
+          const start = match ? Number(match[1]) : 0
+          const end = match && match[2] !== '' ? Number(match[2]) : undefined
           const decryptedStream = await new Promise(async resolve => webComponent.dispatchEvent(new CustomEvent('yjs-decrypt', { // eslint-disable-line
             detail: {
               resolve,
@@ -1027,8 +1029,9 @@ export default class Webtorrent extends Intersection() {
                 iv: new Uint8Array(iv.split(',')),
                 name: 'wormhole-crypto',
                 key: keyContainer.key.epoch,
-                start: start || 0,
-                length: end ? end - start + 1 : file.length - 1,
+                start,
+                length: end !== undefined ? end - start + 1 : file.length,
+                plaintextSize: end === undefined,
                 fileLength: file.length
               },
               key: keyContainer
