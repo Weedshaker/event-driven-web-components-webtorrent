@@ -210,6 +210,8 @@ export default class Webtorrent extends WebWorker() {
       // figure out the infoHash
       let infoHash = event.detail.torrentId
       let cid
+      let webtorrentTrackers = []
+      let ipfsTrackers = []
       if (typeof event.detail.torrentId === 'string') {
         infoHash = event.detail.torrentId.toLowerCase()
         try {
@@ -217,6 +219,8 @@ export default class Webtorrent extends WebWorker() {
           let xt
           if ((xt = torrentIdUrl.searchParams.get('xt'))) infoHash = xt.replace('urn:btih:', '').toLowerCase()
           cid = torrentIdUrl.searchParams.get('cid')
+          ipfsTrackers = torrentIdUrl.searchParams.getAll('tri')
+          webtorrentTrackers = torrentIdUrl.searchParams.getAll('tr')
         } catch (error) {}
       }
       // handle existing torrent
@@ -257,7 +261,8 @@ export default class Webtorrent extends WebWorker() {
         const getTorrentFilePromise = new Promise(resolve => this.dispatchEvent(new CustomEvent('ipfs-get-torrent-file', {
           detail: {
             cid,
-            resolve
+            resolve,
+            gateways: ipfsTrackers
           },
           bubbles: true,
           cancelable: true,
@@ -293,7 +298,11 @@ export default class Webtorrent extends WebWorker() {
           })
         }
       }
-      torrent = client.add(torrentId, Object.assign(event.detail.opts || {}, await this.addOpts))
+      const opts = Object.assign(event.detail.opts || {}, structuredClone(await this.addOpts))
+      webtorrentTrackers.forEach(trackerUrl => {
+        if (!opts.announce.some(announceUrl => announceUrl.includes(trackerUrl))) opts.announce.push(trackerUrl)
+      })
+      torrent = client.add(torrentId, opts)
       if (torrentContainer?.paused) torrent.pause()
       /** @type {WEBTORRENT_ADD_SEED_RESULT} */
       const result = { torrent, streamToServerReadyPromise: this.streamToServerReadyPromise, uid: event.detail.uid, room: event.detail.room, cid, resetResume: event.detail.resetResume, pinned: torrentContainer?.pinned }
@@ -308,7 +317,8 @@ export default class Webtorrent extends WebWorker() {
           this.dispatchEvent(new CustomEvent('ipfs-add-web-seed', {
             detail: {
               cid,
-              torrent
+              torrent,
+              gateways: ipfsTrackers
             },
             bubbles: true,
             cancelable: true,

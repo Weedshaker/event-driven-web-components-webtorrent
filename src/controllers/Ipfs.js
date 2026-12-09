@@ -13,6 +13,7 @@ import '../ipfs/ipfs-unixfs-importer@17.0.1/dist/index.min.js'
 /**
  * @typedef {{
  *  origin: string,
+ *  originated?: 'seed'|'web-seed'|'cat',
  *  supports: ('add'|'cat'|'web-seed'|'fetch')[],
  *  hasError?: boolean,
  *  hasAddError?: boolean,
@@ -125,17 +126,25 @@ export default class Ipfs extends HTMLElement {
     if (Environment?.ipfsGateways) this.gateways = Environment.ipfsGateways.concat(this.gateways)
     // can be async aka. lazy, is faster than the next request but even if not, it is not crucial, since this only loads if a gateway every hadError or hadAddError
     const gatewayOrigins = []
-    this.loadGateways().then(result => (this.gateways = this.gateways.filter(gateway => {
-      if (gatewayOrigins.includes(gateway.origin)) return false
-      gatewayOrigins.push(gateway.origin)
-      return true
-    }).map(gateway => {
-      let loadedGateway
-      if (Array.isArray(result.value) && (loadedGateway = result.value.find(loadedGateway => gateway.origin === loadedGateway.origin))) {
-        return Object.assign(loadedGateway, gateway)
-      }
-      return gateway
-    })))
+    this.loadGateways().then(result => {
+      this.gateways = this.gateways.filter(gateway => {
+        if (gatewayOrigins.includes(gateway.origin)) return false
+        gatewayOrigins.push(gateway.origin)
+        return true
+      }).map(gateway => {
+        let loadedGateway
+        if (Array.isArray(result.value) && (loadedGateway = result.value.find(loadedGateway => gateway.origin === loadedGateway.origin))) {
+          return Object.assign(loadedGateway, gateway)
+        }
+        return gateway
+      })
+      if (Array.isArray(result.value)) result.value.forEach(gateway => {
+        if (gateway.origin && !gatewayOrigins.includes(gateway.origin)) {
+          gatewayOrigins.push(gateway.origin)
+          this.gateways.unshift(gateway)
+        }
+      })
+    })
     this.cidVersion = 0
     this.rawLeaves = false
     this.clientRpcVersion = `/api/v${this.cidVersion}`
@@ -146,6 +155,7 @@ export default class Ipfs extends HTMLElement {
     // torrent.addWebSeed from filesCidMetadata
     // dispatched from controllers/Webtorrent.js when webtorrentAddEventListener => torrent.on 'infoHash'
     this.torrentAddWebSeed = async event => {
+      if (event.detail.gateways) this.setGateways(event.detail.gateways, 'web-seed')
       const filterFileMetadata = fileListText => {
         try {
           const fileMetadata = typeof fileListText === 'string' ? JSON.parse(fileListText) : fileListText
@@ -196,6 +206,7 @@ export default class Ipfs extends HTMLElement {
 
     // client.addAll
     this.ipfsSeedEventListener = event => {
+      if (event.detail.gateways) this.setGateways(event.detail.gateways, 'seed')
       const addAllFunc = async (inputFiles, torrent) => {
         let cidOne
         // returns the filesCidMetadata cid
@@ -216,7 +227,10 @@ export default class Ipfs extends HTMLElement {
       event.detail.torrent.on('ready', () => addAllFunc(files, event.detail.torrent))
     }
 
-    this.ipfsGetTorrentFileEventListener = async event => this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}torrent-file`, { cid: event.detail.cid, torrentFile: await this.getTorrentFile(event.detail.cid) })
+    this.ipfsGetTorrentFileEventListener = async event => {
+      if (event.detail.gateways) this.setGateways(event.detail.gateways, 'cat')
+      this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}torrent-file`, { cid: event.detail.cid, torrentFile: await this.getTorrentFile(event.detail.cid) })
+    }
 
     this.onlineEventListener = event => {
       this.gateways.forEach(gateway => {
@@ -861,7 +875,32 @@ export default class Ipfs extends HTMLElement {
   }
 
   /**
-   * Create a KuboRpcClient
+   * set new gateways
+   * 
+   * @param {string[]} gateways
+   * @param {'seed'|'web-seed'|'cat'} [originated='seed']
+   * @param {("add" | "cat" | "web-seed" | "fetch")[]} [supports=['add', 'cat', 'web-seed', 'fetch']]
+   * @returns {void}
+   */
+  setGateways (gateways, originated = 'seed', supports = ['add', 'cat', 'web-seed', 'fetch']) {
+    const gatewaysLength = this.gateways.length
+    gateways.forEach(gatewayUrl => {
+      if (gatewayUrl &&!this.gateways.some(gateway => gatewayUrl.includes(gateway.origin))) {
+        try {
+          new URL(gatewayUrl)
+          this.gateways.unshift({
+            origin: gatewayUrl,
+            supports,
+            originated
+          })
+        } catch (error) {}
+      }
+    })
+    if (gatewaysLength !== this.gateways.length) this.saveGateways()
+  }
+
+  /**
+   * get the gateways by usage
    *
    * @param {'add'|'cat'|'web-seed'|'fetch'} usage
    * @param {boolean} [ignoreError=false]
