@@ -853,7 +853,7 @@ export default class Ipfs extends HTMLElement {
             }))
           }
           if (error.name === 'AbortError') {
-            return { ...createFileCid(file), error }
+            return { ...(await createFileCid(file)), error }
           } else {
             this.setGatewayError(gatewayResult.gateway, 'hasAddError', true)
             if (!gatewayResult.ignoreError) {
@@ -862,13 +862,13 @@ export default class Ipfs extends HTMLElement {
               return addResult.result
             } else {
               console.warn('Failed to add...', error, file)
-              return { ...createFileCid(file), error }
+              return { ...(await createFileCid(file)), error }
             }
           }
         }
       } else {
         console.warn('No more viable gateways...', this.gateways)
-        return { ...createFileCid(file), error: new Error('No more viable gateways...') }
+        return { ...(await createFileCid(file)), error: new Error('No more viable gateways...') }
       }
     }
     return { result: this.resolveWhenOnline(func), getAbortController: () => abortController }
