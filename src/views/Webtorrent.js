@@ -1,5 +1,6 @@
 // @ts-check
 import { Intersection } from '../event-driven-web-components-prototypes/src/Intersection.js'
+import { escapeHTML } from '../event-driven-web-components-prototypes/src/helpers/Helpers.js'
 
 /* global location */
 /* global self */
@@ -1384,7 +1385,7 @@ export default class Webtorrent extends Intersection() {
         if (this.requestKeyInnerHTML) {
           this.root.querySelector('[name=request-key]').assignedElements()[0].innerHTML = this.requestKeyInnerHTML.replace('><', /* html */`
           >
-            <template>${JSON.stringify({
+            <template>${escapeHTML(JSON.stringify({
               encrypted: {
                 public: {
                   name: 'unknown key'
@@ -1396,7 +1397,7 @@ export default class Webtorrent extends Intersection() {
               },
               uid: this.getAttribute('uid'),
               timestamp: this.getAttribute('timestamp')
-            })}</template>
+            }))}</template>
           <
         `)
         }
