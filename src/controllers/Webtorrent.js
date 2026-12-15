@@ -433,7 +433,7 @@ export default class Webtorrent extends WebWorker() {
       resetCounter++
     }
 
-    this.getAllTorrentContainersEventListener = async event => this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}all-torrent-containers`, await this.webWorker(Webtorrent.loadTorrentContainers))
+    this.getAllTorrentContainersEventListener = event => this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}all-torrent-containers`, this.webWorker(Webtorrent.loadTorrentContainers))
 
     this.webtorrentViewIsStalledEventListener = async event => {
       let torrentContainer
