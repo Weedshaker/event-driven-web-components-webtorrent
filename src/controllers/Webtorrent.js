@@ -433,6 +433,8 @@ export default class Webtorrent extends WebWorker() {
       resetCounter++
     }
 
+    this.getAllTorrentContainersEventListener = async event => this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}all-torrent-containers`, await this.webWorker(Webtorrent.loadTorrentContainers))
+
     this.webtorrentViewIsStalledEventListener = async event => {
       let torrentContainer
       if (!event.detail.torrent.done && !event.detail.torrent.paused && (torrentContainer = (await Webtorrent.#torrentMap.get(event.detail.torrent.infoHash)))) {
@@ -668,6 +670,7 @@ export default class Webtorrent extends WebWorker() {
     this.globalEventTarget.addEventListener(`${this.namespace}view-file-error`, this.webtorrentViewFileErrorEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}view-torrent-error`, this.webtorrentViewTorrentErrorEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}view-reset-link-click`, this.webtorrentViewResetLinkClickEventListener)
+    this.globalEventTarget.addEventListener(`${this.namespace}get-all-torrent-containers`, this.getAllTorrentContainersEventListener)
     this.addEventListener('chat-deleted', this.chatDeletedEventListener)
     this.addEventListener('webtorrent-deleted', this.chatDeletedEventListener)
     this.addEventListener('yjs-deleted-room', this.yjsDeletedRoomEventListener)
@@ -695,6 +698,7 @@ export default class Webtorrent extends WebWorker() {
     this.globalEventTarget.removeEventListener(`${this.namespace}view-file-error`, this.webtorrentViewFileErrorEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}view-torrent-error`, this.webtorrentViewTorrentErrorEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}view-reset-link-click`, this.webtorrentViewResetLinkClickEventListener)
+    this.globalEventTarget.removeEventListener(`${this.namespace}get-all-torrent-containers`, this.getAllTorrentContainersEventListener)
     this.removeEventListener('chat-deleted', this.chatDeletedEventListener)
     this.removeEventListener('webtorrent-deleted', this.chatDeletedEventListener)
     this.removeEventListener('yjs-deleted-room', this.yjsDeletedRoomEventListener)
@@ -707,11 +711,11 @@ export default class Webtorrent extends WebWorker() {
    * @param {boolean} dispatch
    * @param {string|undefined} name
    * @param {any} detail
-   * @param {any} torrent
+   * @param {any} [torrent=undefined]
    * @param {() => void} [callback = () => {}]
    * @return {Promise<void>}
    */
-  respond (resolve, dispatch, name, detail, torrent, callback = () => {}) {
+  respond (resolve, dispatch, name, detail, torrent = undefined, callback = () => {}) {
     const respond = async () => {
       callback()
       if (typeof resolve === 'function') {
