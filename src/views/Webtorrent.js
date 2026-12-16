@@ -96,13 +96,14 @@ export default class Webtorrent extends Intersection() {
 
     // Avoid DOM performance issues
     this.updateHeight = () => {
+      if (this.root.fullscreenElement) return
       let promiseResolve
       const promise = new Promise(resolve => (promiseResolve = resolve))
       this.removeAttribute('has-height')
       this.customStyleHeight.textContent = ''
       self.requestAnimationFrame(timestamp => {
         this.customStyleHeight.textContent = /* css */`
-          :host([has-height]:not([intersecting])), :host([has-height][error]) > details, :host([has-height][updating]) > details {
+          :host([has-height]:not([intersecting])), :host([has-height]) > details:has(:fullscreen), :host([has-height][error]) > details, :host([has-height][updating]) > details {
             min-height: ${this.offsetHeight}px;
           }
         `
@@ -128,6 +129,7 @@ export default class Webtorrent extends Intersection() {
           if (this.root.fullscreenElement) {
             document.exitFullscreen()
           } else {
+            this.updateHeight()
             this.slot.requestFullscreen()
           }
         }
@@ -411,7 +413,7 @@ export default class Webtorrent extends Intersection() {
   }
 
   intersectionCallback (entries, observer) {
-    if (this.root.fullscreenElement || this.areEntriesIntersecting(entries)) {
+    if (this.areEntriesIntersecting(entries)) {
       this.setAttribute('intersecting', '')
       if (this.hidden) this.hidden = false
       if (this.doOnIntersection) this.doOnIntersection()
@@ -446,6 +448,9 @@ export default class Webtorrent extends Intersection() {
    */
   renderCSS () {
     this.css = /* css */`
+      slot:fullscreen::slotted(video), slot:fullscreen::slotted(img), :fullscreen:where(video, img) {
+        max-height: none;
+      }
       ::slotted(video), ::slotted(img), :where(video, img) {
         height: auto;
         max-height: 75dvh;
@@ -506,7 +511,7 @@ export default class Webtorrent extends Intersection() {
       :host(:not(:where([error], [deleted], [request-key]))) > details {
         min-height: var(--view-min-height, 0);
       }
-      :host([has-height]:not([intersecting])) > details {
+      :host([has-height]:not([intersecting])) > details:not(:has(:fullscreen)) {
         display: none;
       }
       :host([has-height]:not([intersecting])) {
