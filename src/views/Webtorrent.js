@@ -121,7 +121,17 @@ export default class Webtorrent extends Intersection() {
     this.detailsClickEventListener = event => (this.detailsManualInteraction = true)
 
     this.dblclickEventListener = event => {
-      if (event) event.stopPropagation()
+      if (event) {
+        event.stopPropagation()
+        // buggy, do this with dialog modal
+        if (event.composedPath().includes(this.slot)) {
+          if (this.root.fullscreenElement) {
+            document.exitFullscreen()
+          } else {
+            this.slot.requestFullscreen()
+          }
+        }
+      }
     }
 
     this.pauseChangeEventListener = event => {
@@ -401,7 +411,7 @@ export default class Webtorrent extends Intersection() {
   }
 
   intersectionCallback (entries, observer) {
-    if (this.areEntriesIntersecting(entries)) {
+    if (this.root.fullscreenElement || this.areEntriesIntersecting(entries)) {
       this.setAttribute('intersecting', '')
       if (this.hidden) this.hidden = false
       if (this.doOnIntersection) this.doOnIntersection()
@@ -1262,6 +1272,10 @@ export default class Webtorrent extends Intersection() {
 
   get summary () {
     return this._summary || (this._summary = this.details.querySelector('summary'))
+  }
+
+  get slot() {
+    return this._slot || (this._slot = this.summary.querySelector('figure > slot'))
   }
 
   get progressBar () {
