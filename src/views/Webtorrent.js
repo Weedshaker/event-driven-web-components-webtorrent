@@ -1385,8 +1385,7 @@ export default class Webtorrent extends Intersection() {
         let assignedElement
         if ((assignedElement = this.keyIcon.assignedElements()?.[0])) {
           // reset the key element with all the attributes already set plus key epoch and public-name
-          const replacement = document.createElement(assignedElement.tagName)
-          Array.from(assignedElement.attributes).forEach(attribute => replacement.setAttribute(attribute.name, attribute.value))
+          const replacement = assignedElement.cloneNode()
           replacement.setAttribute('epoch', keyContainer.key.epoch)
           replacement.setAttribute('public-name', keyContainer.public.name)
           replacement.setAttribute('title', 'File successfully decrypted!')
