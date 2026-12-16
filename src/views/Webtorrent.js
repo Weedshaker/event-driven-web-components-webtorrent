@@ -96,7 +96,7 @@ export default class Webtorrent extends Intersection() {
 
     // Avoid DOM performance issues
     this.updateHeight = () => {
-      if (this.root.fullscreenElement) return
+      if (this.root.fullscreenElement) return Promise.resolve()
       let promiseResolve
       const promise = new Promise(resolve => (promiseResolve = resolve))
       this.removeAttribute('has-height')
@@ -129,8 +129,7 @@ export default class Webtorrent extends Intersection() {
           if (this.root.fullscreenElement) {
             document.exitFullscreen()
           } else {
-            this.updateHeight()
-            this.slot.requestFullscreen()
+            this.updateHeight().then(() => this.slot.requestFullscreen())
           }
         }
       }
@@ -926,8 +925,7 @@ export default class Webtorrent extends Intersection() {
         }
         this.webtorrentTargetElements.forEach(({ renderTarget }) => {
           const loadedEventListener = event => {
-            this.updateHeight()
-            this.removeAttribute('updating')
+            this.updateHeight().then(() => this.removeAttribute('updating'))
             if (keepScroll) {
               this.dispatchEvent(new CustomEvent(`${this.namespace}load`, {
                 detail: {
