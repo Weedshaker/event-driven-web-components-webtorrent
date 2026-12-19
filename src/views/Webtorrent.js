@@ -449,7 +449,8 @@ export default class Webtorrent extends Intersection() {
     this.css = /* css */`
       slot:fullscreen::slotted(video), slot:fullscreen::slotted(img), :fullscreen:where(video, img) {
         max-height: 100%;
-        width:
+        max-width: 100%;
+        width: auto;
       }
       ::slotted(video), ::slotted(img), :where(video, img) {
         height: auto;
