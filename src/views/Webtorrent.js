@@ -76,7 +76,7 @@ export default class Webtorrent extends Intersection() {
         // stop cycle after 10 and reaching status 3
         if (errorCounter < 10 || errorCounterStatus === 3) {
           this.setAttribute('error', '')
-          this.renderTorrent(!!(errorCounterStatus === 1 || errorCounterStatus === 2), errorCounterStatus === 3, (errorCounterStatus === 0 && initTimestamp + stillScrollAfter > Date.now())).then(() => {
+          this.renderTorrent(!!(errorCounterStatus === 1 || errorCounterStatus === 2), errorCounterStatus === 3).then(() => {
             if (errorCounterStatus < 2) this.removeAttribute('error')
             this.dispatchEvent(new CustomEvent(`${this.namespace}view-file-error`, {
               detail: {
@@ -229,7 +229,7 @@ export default class Webtorrent extends Intersection() {
       }
     }
 
-    this.deletedClickEventListener = event => this.renderTorrent(true, false, false, true)
+    this.deletedClickEventListener = event => this.renderTorrent(true, false, true)
 
     this.keysEventListener = async event => {
       if (event.detail.error) return
@@ -385,7 +385,7 @@ export default class Webtorrent extends Intersection() {
         composed: true
       })))
       : Promise.resolve(null)
-    this.renderTorrent(false, false, true)
+    this.renderTorrent(false, false)
     // @ts-ignore
     this.connectedCallbackOnce = () => {}
   }
@@ -448,7 +448,8 @@ export default class Webtorrent extends Intersection() {
   renderCSS () {
     this.css = /* css */`
       slot:fullscreen::slotted(video), slot:fullscreen::slotted(img), :fullscreen:where(video, img) {
-        max-height: none;
+        max-height: 100%;
+        width:
       }
       ::slotted(video), ::slotted(img), :where(video, img) {
         height: auto;
@@ -749,11 +750,10 @@ export default class Webtorrent extends Intersection() {
    *
    * @param {true|false|'destroyStore'} [resetTorrent=false]
    * @param {boolean} [forceRenderToLink=false]
-   * @param {boolean} [keepScroll=false]
    * @param {boolean} [force=false]
    * @returns {Promise<void>}
    */
-  async renderTorrent (resetTorrent = false, forceRenderToLink = false, keepScroll = false, force = false) {
+  async renderTorrent (resetTorrent = false, forceRenderToLink = false, force = false) {
     this.setAttribute('updating', '')
     this.doOnIntersection = null
     this.doOffIntersection = null
@@ -763,7 +763,7 @@ export default class Webtorrent extends Intersection() {
       this.renderReject = null
     }
     // reset previous render
-    if (keepScroll) await this.updateHeight()
+    await this.updateHeight()
     // clear previous torrent media elements
     this.webtorrentTargetElements.forEach(({ renderTarget, appendTarget, figureTarget }) => {
       renderTarget.remove()
@@ -926,17 +926,15 @@ export default class Webtorrent extends Intersection() {
         this.webtorrentTargetElements.forEach(({ renderTarget }) => {
           const loadedEventListener = event => {
             this.updateHeight().then(() => this.removeAttribute('updating'))
-            if (keepScroll) {
-              this.dispatchEvent(new CustomEvent(`${this.namespace}load`, {
-                detail: {
-                  origEvent: event,
-                  torrentId: this.torrentId
-                },
-                bubbles: true,
-                cancelable: true,
-                composed: true
-              }))
-            }
+            this.dispatchEvent(new CustomEvent(`${this.namespace}load`, {
+              detail: {
+                origEvent: event,
+                torrentId: this.torrentId
+              },
+              bubbles: true,
+              cancelable: true,
+              composed: true
+            }))
           }
           if (['audio', 'video'].includes(renderTarget.tagName.toLowerCase())) {
             renderTarget.addEventListener('loadedmetadata', event => {
