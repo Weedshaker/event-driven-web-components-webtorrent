@@ -1119,7 +1119,7 @@ export default class Webtorrent extends Intersection() {
       }
     }
     // !!!NEVER EVER allow-same-origin, this would give access to the localStorage by scripts from strangers!!!
-    if (renderTarget.getAttribute('sandbox').includes('allow-same-origin')) renderTarget.setAttribute('sandbox', 'allow-scripts')
+    if (renderTarget.getAttribute('sandbox')?.includes('allow-same-origin')) renderTarget.setAttribute('sandbox', 'allow-scripts')
     return { renderTarget, appendTarget, figureTarget, file, tagName }
   }
 
