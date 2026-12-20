@@ -538,7 +538,9 @@ export default class Ipfs extends HTMLElement {
           return doResolve(null)
         }
         if (!response) return doResolveNull()
-        const text = await response.clone().text()
+        // the body read throws when cat won meanwhile and aborted this fetch
+        const text = await response.clone().text().catch(() => null)
+        if (text === null) return doResolve(null)
         if (isJson) {
           try {
             JSON.parse(text)
@@ -606,7 +608,10 @@ export default class Ipfs extends HTMLElement {
         }
         if (!response?.ok) return doResolveNull()
         catGetAbortController().abort()
-        doResolve(getFile([await response.clone().blob()], name, type))
+        // the body read throws when cat won meanwhile and aborted this fetch
+        const blob = await response.clone().blob().catch(() => null)
+        if (!blob) return doResolve(null)
+        doResolve(getFile([blob], name, type))
       })
     })
   }

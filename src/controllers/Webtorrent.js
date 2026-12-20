@@ -37,6 +37,7 @@ import { WebWorker } from '../event-driven-web-components-prototypes/src/WebWork
  *  uid?: string,
  *  room?: string,
  *  cid?: string|null,
+ *  ipfsTrackers?: string[], // the magnet's tri gateways, kept for the reset
  *  resetResume?: boolean,
  *  pinned?: boolean, // only used as an webtorrent-add result response
  * }} WEBTORRENT_ADD_SEED_RESULT
@@ -300,12 +301,13 @@ export default class Webtorrent extends WebWorker() {
       }
       const opts = Object.assign(event.detail.opts || {}, structuredClone(await this.addOpts))
       webtorrentTrackers.forEach(trackerUrl => {
-        if (!opts.announce.some(announceUrl => announceUrl.includes(trackerUrl))) opts.announce.push(trackerUrl)
+        // exact match (trailing slash ignored): a substring match would skip wss://a.b when wss://a.b.other is in the list
+        if (!opts.announce.some(announceUrl => announceUrl.replace(/\/+$/, '') === trackerUrl.replace(/\/+$/, ''))) opts.announce.push(trackerUrl)
       })
       torrent = client.add(torrentId, opts)
       if (torrentContainer?.paused) torrent.pause()
       /** @type {WEBTORRENT_ADD_SEED_RESULT} */
-      const result = { torrent, streamToServerReadyPromise: this.streamToServerReadyPromise, uid: event.detail.uid, room: event.detail.room, cid, resetResume: event.detail.resetResume, pinned: torrentContainer?.pinned }
+      const result = { torrent, streamToServerReadyPromise: this.streamToServerReadyPromise, uid: event.detail.uid, room: event.detail.room, cid, ipfsTrackers, resetResume: event.detail.resetResume, pinned: torrentContainer?.pinned }
       torrentMapResolve(result)
       // save to storage
       this.onReady(torrent, event.detail.uid, event.detail.room, event.detail.timestamp, cid, event.detail.isSelf || false, undefined, false)
@@ -346,7 +348,7 @@ export default class Webtorrent extends WebWorker() {
         opts = Object.assign(opts || {}, structuredClone(await this.addOpts))
         // same order as webtorrentAddEventListener, so uploader and downloader build the same torrent file (same fileList.json cid)
         ;(event.detail.webtorrentTrackers || []).forEach(trackerUrl => {
-          if (!opts.announce.some(announceUrl => announceUrl.includes(trackerUrl))) opts.announce.push(trackerUrl)
+          if (!opts.announce.some(announceUrl => announceUrl.replace(/\/+$/, '') === trackerUrl.replace(/\/+$/, ''))) opts.announce.push(trackerUrl)
         })
         return input.length === 1 && input[0]?.type === 'application/x-bittorrent' ? client.add(input[0], opts) : client.seed(input, opts)
       }
@@ -508,8 +510,9 @@ export default class Webtorrent extends WebWorker() {
             resolve
           }
         }))
-        if (!torrent || error) break
-        if (event.detail.infoHash ? event.detail.infoHash === torrentContainer.infoHash : torrentContainer.added?.every(added => added.timestamp === undefined || Number(added.timestamp) === event.detail.timestamp)) {
+        if (!torrent || error) continue // one unloadable container may not keep the others from being deleted
+        // pinned = do not delete: a deleted message (chat-deleted, also from other peers) only removes its added entry, the trash link (webtorrent-deleted) still deletes
+        if (!(torrentContainer.pinned && event.type === 'chat-deleted') && (event.detail.infoHash ? event.detail.infoHash === torrentContainer.infoHash : torrentContainer.added?.every(added => added.timestamp === undefined || Number(added.timestamp) === event.detail.timestamp))) {
           await Webtorrent.destroyTorrent(torrent, torrentContainer.infoHash || torrent.infoHash, { destroyStore: true })
           this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, event.detail.deleted === undefined ? 'destroyStore' : event.detail.deleted)
         } else {
@@ -529,7 +532,7 @@ export default class Webtorrent extends WebWorker() {
             resolve
           }
         }))
-        if (!torrent || error) break
+        if (!torrent || error) continue // one unloadable container may not keep the others from being deleted
         if (torrentContainer.added?.every(added => added.room === undefined || event.detail.rooms.includes(added.room))) {
           await Webtorrent.destroyTorrent(torrent, torrentContainer.infoHash || torrent.infoHash, { destroyStore: true })
           this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'destroyStore')
@@ -623,7 +626,8 @@ export default class Webtorrent extends WebWorker() {
       await this.init()
       resumeTorrents.forEach(resumeTorrent => this.webtorrentAddEventListener({
         detail: {
-          torrentId: `${resumeTorrent?.torrent.magnetURI}${resumeTorrent?.cid ? `&cid=${resumeTorrent.cid}` : ''}`,
+          // keep the magnet's tri gateways, else the re-added torrent loses its own ipfs gateways
+          torrentId: `${resumeTorrent?.torrent.magnetURI}${resumeTorrent?.cid ? `&cid=${resumeTorrent.cid}` : ''}${(resumeTorrent?.ipfsTrackers || []).map(url => `&tri=${encodeURIComponent(url)}`).join('')}`,
           uid: resumeTorrent?.uid,
           room: resumeTorrent?.room,
           cid: resumeTorrent?.cid,
@@ -837,7 +841,7 @@ export default class Webtorrent extends WebWorker() {
             await Webtorrent.destroyTorrent(torrent, torrentContainer.infoHash || torrent.infoHash, { destroyStore: true })
             await this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
           }
-          usage -= torrentContainer.length || torrent.length
+          usage -= torrentContainer.length || torrent?.length || 0
         }
       }
     }, 5000)

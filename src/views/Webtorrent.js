@@ -882,7 +882,9 @@ export default class Webtorrent extends Intersection() {
           this.torrentProgressEl.textContent = `${progress}%`
           this.torrentDownloadedEl.textContent = Webtorrent.formatBytes(torrent.downloaded)
           this.torrentLengthEl.textContent = Webtorrent.formatBytes(torrent.length)
-          this.torrentPeersEl.textContent = `${torrent.numPeers} peer${torrent.numPeers === 1 ? '' : 's'}`
+          // web seeds only count once they delivered data (a gateway that doesn't answer is no peer)
+          const numPeers = torrent.wires.filter(wire => wire.type !== 'webSeed' || wire.downloaded > 0).length
+          this.torrentPeersEl.textContent = `${numPeers} peer${numPeers === 1 ? '' : 's'}`
           this.torrentDownloadSpeedEl.innerHTML = `&darr;${Webtorrent.formatBytes(torrent.downloadSpeed, true)}`
           this.torrentUploadSpeedEl.innerHTML = `&uarr;${Webtorrent.formatBytes(torrent.uploadSpeed, true)}`
           this.torrentTimeRemainingEl.textContent = torrent.timeRemaining ? `${Webtorrent.formatTimeRemaining(torrent.timeRemaining)} remaining` : ''
@@ -1086,7 +1088,9 @@ export default class Webtorrent extends Intersection() {
         target.setAttribute('href', file.streamURL)
       } else {
         // octet-stream: a blob URL has our origin, opened in a new tab in html / svg/ xml file would run with our localStorage
-        target.setAttribute('href', URL.createObjectURL((await this.getBlob(file, keyContainer))?.slice(0, undefined, 'application/octet-stream')))
+        const blob = await this.getBlob(file, keyContainer)
+        // no blob: getBlob already triggered a reset
+        if (blob) target.setAttribute('href', URL.createObjectURL(blob.slice(0, undefined, 'application/octet-stream')))
       }
     }
     let targetAttribute
@@ -1112,10 +1116,14 @@ export default class Webtorrent extends Intersection() {
         file.streamTo(renderTarget)
       } else {
         if (tagName === 'iframe') renderTarget.setAttribute('sandbox', 'allow-scripts')
-        const url = URL.createObjectURL(await this.getBlob(file, keyContainer))
-        // the sandbox only applies inside the frame: "open frame / image in new tab" would run the blob with our origin, so revoke it once loaded
-        if (tagName === 'iframe' || tagName === 'img') renderTarget.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
-        renderTarget.setAttribute(targetAttribute || 'src', url)
+        const blob = await this.getBlob(file, keyContainer)
+        // no blob: getBlob already triggered a reset
+        if (blob) {
+          const url = URL.createObjectURL(blob)
+          // the sandbox only applies inside the frame: "open frame / image in new tab" would run the blob with our origin, so revoke it once loaded
+          if (tagName === 'iframe' || tagName === 'img') renderTarget.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
+          renderTarget.setAttribute(targetAttribute || 'src', url)
+        }
       }
     }
     // !!!NEVER EVER allow-same-origin, this would give access to the localStorage by scripts from strangers!!!
