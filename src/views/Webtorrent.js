@@ -1085,7 +1085,7 @@ export default class Webtorrent extends Intersection() {
       if (useStreamURL && streamToServerReadyPromise.done && !/OS 16_/.test(navigator.userAgent)) {
         target.setAttribute('href', file.streamURL)
       } else {
-        // octet-stream: a blob URL has our origin, opened in a new tab in html / svg/ xml file would run without our localStorage
+        // octet-stream: a blob URL has our origin, opened in a new tab in html / svg/ xml file would run with our localStorage
         target.setAttribute('href', URL.createObjectURL((await this.getBlob(file, keyContainer))?.slice(0, undefined, 'application/octet-stream')))
       }
     }
@@ -1114,7 +1114,7 @@ export default class Webtorrent extends Intersection() {
         if (tagName === 'iframe') renderTarget.setAttribute('sandbox', 'allow-scripts')
         const url = URL.createObjectURL(await this.getBlob(file, keyContainer))
         // the sandbox only applies inside the frame: "open frame / image in new tab" would run the blob with our origin, so revoke it once loaded
-        if (tagName === 'iframe' || tagName === 'img') renderTarget.addEventListener('load', () => URL.revokeObjectURL(url), { once: true }) 
+        if (tagName === 'iframe' || tagName === 'img') renderTarget.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
         renderTarget.setAttribute(targetAttribute || 'src', url)
       }
     }
