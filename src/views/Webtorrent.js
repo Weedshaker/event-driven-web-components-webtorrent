@@ -1110,6 +1110,7 @@ export default class Webtorrent extends Intersection() {
       if (streamToServerReadyPromise.done && tagName !== 'embed' && tagName !== 'iframe' && (!this.hadFileError && !this.wasStreaming)) {
         file.streamTo(renderTarget)
       } else {
+        if (tagName === 'iframe') renderTarget.setAttribute('sandbox', '')
         renderTarget.setAttribute(targetAttribute || 'src', URL.createObjectURL(await this.getBlob(file, keyContainer)))
       }
     }
@@ -1220,7 +1221,8 @@ export default class Webtorrent extends Intersection() {
       if (['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.avif', '.svg', '.ico'].includes(ext)) return ['img', 'src']
       if (['.mp4', '.mkv', '.mov', '.avi', '.wmv', '.flv', '.webm', '.divx'].includes(ext)) return ['video', 'src']
       if (['.mp3', '.wav', '.ogg', '.oga', '.aac', '.m4a', '.flac'].includes(ext)) return ['audio', 'src']
-      if (['.pdf', '.html', '.htm', '.xml', '.txt'].includes(ext)) return ['embed', 'src']
+      if (['.pdf', '.txt'].includes(ext)) return ['embed', 'src']
+      if (['.html', '.htm', '.xml', '.xhtml'].includes(ext)) return ['iframe', 'src']
       if (['.srt', '.ttml', '.dfxp', '.sbv', '.sub', '.ssa', '.ass'].includes(ext)) return ['track', 'src']
     }
     return type.includes('image')
