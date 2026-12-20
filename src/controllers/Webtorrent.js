@@ -229,7 +229,8 @@ export default class Webtorrent extends WebWorker() {
         const existingResultPromise = Webtorrent.#torrentMap.get(infoHash)
         let existingResult
         if (event.detail.destroyOpts === undefined && (existingResult = await existingResultPromise) && !existingResult.torrent.destroyed) {
-          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(existingResult.torrent), location.href, event.detail.uid, event.detail.room, event.detail.timestamp, cid)
+          // added entry only with a message context: the delete listeners add without one, just to get the torrent handle
+          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(existingResult.torrent), event.detail.uid || event.detail.room || event.detail.timestamp ? location.href : undefined, event.detail.uid, event.detail.room, event.detail.timestamp, cid)
           return this.respond(event.detail?.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}added`, { ...existingResult, existingResult: true }, existingResult.torrent)
         // @ts-ignore
         } else if (existingResultPromise.done && (existingResult = await existingResultPromise) && !existingResult.torrent.destroyed) {
@@ -781,7 +782,8 @@ export default class Webtorrent extends WebWorker() {
   }
 
   onReady (torrent, uid, room, timestamp, cid, isSelf, paused, deleted) {
-    const readyFunc = () => this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), location.href, uid, room, timestamp, cid, isSelf, undefined, paused, deleted)
+    // added entry only with a message context (see webtorrentAddEventListener: existing torrent)
+    const readyFunc = () => this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), uid || room || timestamp ? location.href : undefined, uid, room, timestamp, cid, isSelf, undefined, paused, deleted)
     if (torrent.ready) {
       readyFunc()
     } else {
