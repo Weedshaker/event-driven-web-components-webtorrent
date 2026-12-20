@@ -342,9 +342,14 @@ export default class Webtorrent extends WebWorker() {
       const client = await this.clientPromise
       const input = Array.from(event.detail.input).sort((a, b) => a.name.localeCompare(b.name))
       // when the first file in the file list is a torrent file, load the torrent file
-      const addOrSeedFunc = async (input, opts) => input.length === 1 && input[0]?.type === 'application/x-bittorrent'
-        ? client.add(input[0], Object.assign(opts || {}, await this.addOpts))
-        : client.seed(input, Object.assign(opts || {}, await this.addOpts))
+      const addOrSeedFunc = async (input, opts) => {
+        opts = Object.assign(opts || {}, structuredClone(await this.addOpts))
+        // same order as webtorrentAddEventListener, so uploader and downloader build the same torrent file (same fileList.json cid)
+        ;(event.detail.webtorrentTrackers || []).forEach(trackerUrl => {
+          if (!opts.announce.some(announceUrl => announceUrl.includes(trackerUrl))) opts.announce.push(trackerUrl)
+        })
+        return input.length === 1 && input[0]?.type === 'application/x-bittorrent' ? client.add(input[0], opts) : client.seed(input, opts)
+      }
       let torrent = await addOrSeedFunc(input, event.detail.opts)
       this.onInfoHash(torrent, event.detail.uid, event.detail.room, event.detail.cid, event.detail.infoHash, event.detail.resetResume)
       // save to storage

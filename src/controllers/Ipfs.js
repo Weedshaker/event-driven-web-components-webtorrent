@@ -194,13 +194,10 @@ export default class Ipfs extends HTMLElement {
     // client.cat
     this.ipfsCatEventListener = async event => {
       const fileListText = await this.catCidToText(event.detail.cid, true)
-      if (!fileListText) return null
-      let fileList
+      let fileList = []
       try {
-        fileList = JSON.parse(fileListText)
-      } catch (error) {
-        return null
-      }
+        if (fileListText) fileList = JSON.parse(fileListText)
+      } catch (error) {}
       this.respond(event.detail.resolve, event.detail?.dispatch, event.detail?.name || `${this.namespace}catted`, { files: await Promise.all(fileList.filter(entry => entry.type !== 'application/x-bittorrent').map(entry => this.catCidToFile(entry.cid, entry.name, entry.type))) })
     }
 
@@ -437,8 +434,8 @@ export default class Ipfs extends HTMLElement {
       ? {
           cid: 'error',
           error: result.error,
-          name: inputFiles[counter].name,
-          type: inputFiles[counter].type,
+          name: inputFiles[counter]?.name || 'torrent',
+          type: inputFiles[counter]?.type || 'application/x-bittorrent',
           offset: torrent.files[counter]?.offset,
           length: torrent.files[counter]?.length
         }
@@ -503,12 +500,12 @@ export default class Ipfs extends HTMLElement {
       const doResolve = response => {
         counter++
         if (!didResolve) {
-          didResolve = true
           if (response) {
             resolve(response)
           } else if (counter >= 2) { // two which race, when none resulted in any useful response, resolve with null
             resolve(response)
           }
+          didResolve = true
         }
       }
       const { result: catChunksPromise, getAbortController: catGetAbortController } = this.cat(cid)
@@ -606,7 +603,7 @@ export default class Ipfs extends HTMLElement {
           }
           return doResolve(null)
         }
-        if (!response) return doResolveNull()
+        if (!response?.ok) return doResolveNull()
         catGetAbortController().abort()
         doResolve(getFile([await response.clone().blob()], name, type))
       })
@@ -984,8 +981,11 @@ export default class Ipfs extends HTMLElement {
   resolveWhenOnline (func) {
     let resolveFunc = resolve => resolve
     const promise = new Promise(resolve => (resolveFunc = resolve))
-    if (navigator.onLine) resolveFunc(func())
-    self.addEventListener('online', () => resolveFunc(func()), { once: true })
+    if (navigator.onLine) {
+      resolveFunc(func())
+    } else {
+      self.addEventListener('online', () => resolveFunc(func()), { once: true })
+    }
     return promise
   }
 
