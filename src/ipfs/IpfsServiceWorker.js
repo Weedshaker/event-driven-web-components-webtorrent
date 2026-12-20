@@ -1,106 +1,58 @@
 const IpfsServiceWorker = (ChosenExtend = class {}) => class IpfsServiceWorker extends ChosenExtend { // eslint-disable-line
-  // stitch a response together from multiple files and ranges
+  // answers webtorrent's web seed range requests (BEP 19) from an ipfs gateway: the url carries the files metadata, the file name picks the cid
   static webSeedRespondWith (event, request) {
-    if (!request.url.includes('/webtorrent-web-seed/')) return false
-    const range = request.headers.get('range')
-    if (!range) return event.respondWith(new Response('Range required', { status: 400 })) || true
-    const [, rangeStart, rangeEnd] = (/bytes=(\d+)-(\d*)/.exec(range) || []).map(num => Number(num))
+    if (!request.url.includes('/webtorrent-web-seed/') || !request.url.includes('/files-metadata/')) return false
+    // webtorrent (lib/webconn.js) always sends bytes=start-end
+    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') || '')
+    if (!range) return event.respondWith(new Response('Range bytes=start-end required', { status: 400 })) || true
     const [directoryRoot, filesMetadataUrl] = request.url.split('/files-metadata/')
-    let [filesMetadata, pathname] = filesMetadataUrl.split('/webtorrent-web-seed/')
+    const [filesMetadataString, pathname = ''] = filesMetadataUrl.split('/webtorrent-web-seed/')
+    let filesMetadata, fileName
     try {
       // we do this on every request, since the request.url can change
-      filesMetadata = JSON.parse(decodeURIComponent(filesMetadata))
+      filesMetadata = JSON.parse(decodeURIComponent(filesMetadataString))
+      fileName = decodeURIComponent(pathname.replace(/^.*\/(.*)$/, '$1'))
     } catch (error) {
       return event.respondWith(new Response('Files metadata required', { status: 400 })) || true
     }
-    const fileName = decodeURIComponent(pathname.replace(/^.*\/(.*)$/, '$1'))
-    const { parts: partsRange, rangeTotal } = IpfsServiceWorker.resolveRange(filesMetadata, fileName, rangeStart, rangeEnd)
-    if (partsRange === undefined || !partsRange.length || rangeTotal === undefined) return event.respondWith(new Response(`FileName: ${fileName} not found in files metadata`, { status: 400 })) || true
-    const headers = rangeStart === undefined
-      ? {
-          'Content-Type': 'application/octet-stream',
-          'Accept-Ranges': 'bytes',
-          'Content-Length': String(rangeTotal)
-        }
-      : {
-          'Content-Type': 'application/octet-stream',
-          'Accept-Ranges': 'bytes',
-          'Content-Range': `bytes ${rangeStart}-${rangeEnd || ''}/${rangeTotal}`,
-          'Content-Length': rangeEnd ? String(rangeEnd - rangeStart + 1) : String(rangeTotal) // 0-0 starts with 1 thats why it must be added here
-        }
-    return event.respondWith(new Response(IpfsServiceWorker.createMultipartStream(directoryRoot, partsRange), {
-      status: rangeStart === undefined ? 200 : 206,
-      headers
-    })) || true
+    const file = IpfsServiceWorker.resolveFile(filesMetadata, fileName)
+    if (!file) return event.respondWith(new Response(`FileName: ${fileName} not found in files metadata`, { status: 400 })) || true
+    const start = Number(range[1])
+    // open end (bytes=start-) reads to the file end; bytes=0-0 is one byte, not an open end
+    const end = range[2] === '' ? file.length - 1 : Math.min(Number(range[2]), file.length - 1)
+    if (start > end) return event.respondWith(new Response('Range not satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${file.length}` } })) || true
+    return event.respondWith(IpfsServiceWorker.fetchRange(`${directoryRoot}/${file.cid}`, start, end, file.length)) || true
   }
 
-  // calculates the range per file, since start and end span multiple files
-  static resolveRange (files, fileName, start, end) {
-    const file = files.length === 1
-      ? files[0]
-      : files.find(file => file.name === fileName)
-    if (!file) return false
-    return {
-      parts: [{
-        name: file.cid,
-        start,
-        end,
-        total: file.length - 1
-      }],
-      rangeTotal: file.length - 1 /* -1 because it starts at 0 */
-    }
+  // the file by name (multi file torrent) or the only one. The metadata comes from the magnet's fileList.json (anyone can write it), so only a plain cid goes into the gateway url (no ../ or ?)
+  static resolveFile (files, fileName) {
+    if (!Array.isArray(files)) return null
+    const file = files.length === 1 ? files[0] : files.find(file => file?.name === fileName)
+    if (!file || typeof file.cid !== 'string' || !/^[a-zA-Z0-9]+$/.test(file.cid) || !Number.isInteger(file.length) || file.length < 1) return null
+    return file
   }
-  /*
-  // the below chooses by range and not by fileName, not sure if this works with some bep definitions, but can be deleted if not needed
-  static resolveRange(files, fileName, start, end) {
-    const fileEnds = []
-    const parts = files.reduce((acc, file) => {
-      const fileStart = file.offset
-      const fileEnd = file.offset + file.length - 1 // -1 because it starts at 0
-      fileEnds.push(fileEnd)
-      // no overlap
-      if (end < fileStart || start > fileEnd) return acc
-      // overlap
-      const overlapStart = Math.max(start, fileStart)
-      const overlapEnd = Math.min(end, fileEnd)
-      acc.push({
-        name: file.cid,
-        start: overlapStart - fileStart,
-        end: overlapEnd - fileStart
-      })
-      return acc
-    }, [])
-    return {parts, rangeTotal: Math.max(...fileEnds)}
-  }
-  */
 
-  // this function makes a whole stream, which can spawn multiple files (parts) and stitches it into one
-  static createMultipartStream (directoryRoot, parts) {
-    return new ReadableStream({
-      async start (controller) {
-        try {
-          for (const part of parts) {
-            const response = await fetch(`${directoryRoot}/${part.name}`, {
-              headers: part.start === undefined
-                ? {}
-                : {
-                    Range: part.end ? `bytes=${part.start}-${part.end}` : `bytes=${part.start}-${part.total}`
-                  }
-            })
-            if (!response.ok) throw new Error(`Bad response: ${response.status}`)
-            const reader = response.body.getReader()
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
-              controller.enqueue(value)
-            }
-          }
-          controller.close()
-        } catch (err) {
-          controller.error(err)
-        }
+  // one gateway request per web seed request, its body piped through: backpressure and abort come with the stream, nothing is buffered here
+  static async fetchRange (url, start, end, length) {
+    try {
+      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end}` } })
+      // a 200 is the whole file: as answer to one block it is wrong data and downloads the whole file for every block
+      if (response.status !== 206) {
+        response.body?.cancel().catch(() => {})
+        return new Response(`Bad gateway response: ${response.status}`, { status: 502 })
       }
-    })
+      return new Response(response.body, {
+        status: 206,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${length}`,
+          'Content-Length': String(end - start + 1)
+        }
+      })
+    } catch (error) {
+      return new Response(`Gateway error: ${error}`, { status: 502 })
+    }
   }
 }
 // Start the worker
