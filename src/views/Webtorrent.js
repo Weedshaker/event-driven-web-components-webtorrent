@@ -1085,7 +1085,8 @@ export default class Webtorrent extends Intersection() {
       if (useStreamURL && streamToServerReadyPromise.done && !/OS 16_/.test(navigator.userAgent)) {
         target.setAttribute('href', file.streamURL)
       } else {
-        target.setAttribute('href', URL.createObjectURL(await this.getBlob(file, keyContainer)))
+        // octet-stream: a blob URL has our origin, opened in a new tab in html / svg/ xml file would run without our localStorage
+        target.setAttribute('href', URL.createObjectURL((await this.getBlob(file, keyContainer))?.slice(0, undefined, 'application/octet-stream')))
       }
     }
     let targetAttribute
@@ -1110,10 +1111,15 @@ export default class Webtorrent extends Intersection() {
       if (streamToServerReadyPromise.done && tagName !== 'embed' && tagName !== 'iframe' && (!this.hadFileError && !this.wasStreaming)) {
         file.streamTo(renderTarget)
       } else {
-        if (tagName === 'iframe') renderTarget.setAttribute('sandbox', '')
-        renderTarget.setAttribute(targetAttribute || 'src', URL.createObjectURL(await this.getBlob(file, keyContainer)))
+        if (tagName === 'iframe') renderTarget.setAttribute('sandbox', 'allow-scripts')
+        const url = URL.createObjectURL(await this.getBlob(file, keyContainer))
+        // the sandbox only applies inside the frame: "open frame / image in new tab" would run the blob with our origin, so revoke it once loaded
+        if (tagName === 'iframe' || tagName === 'img') renderTarget.addEventListener('load', () => URL.revokeObjectURL(url), { once: true }) 
+        renderTarget.setAttribute(targetAttribute || 'src', url)
       }
     }
+    // !!!NEVER EVER allow-same-origin, this would give access to the localStorage by scripts from strangers!!!
+    if (renderTarget.getAttribute('sandbox').includes('allow-same-origin')) renderTarget.setAttribute('sandbox', 'allow-scripts')
     return { renderTarget, appendTarget, figureTarget, file, tagName }
   }
 
