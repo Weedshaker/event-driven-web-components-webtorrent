@@ -502,10 +502,11 @@ export default class Ipfs extends HTMLElement {
         if (!didResolve) {
           if (response) {
             resolve(response)
+            didResolve = true
           } else if (counter >= 2) { // two which race, when none resulted in any useful response, resolve with null
             resolve(response)
+            didResolve = true
           }
-          didResolve = true
         }
       }
       const { result: catChunksPromise, getAbortController: catGetAbortController } = this.cat(cid)
