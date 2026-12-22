@@ -881,6 +881,8 @@ export default class Webtorrent extends WebWorker() {
         // just continue and try to set deleted = true
       }
     }
+    // one access handle per file at a time, across workers and tabs: a read or save while another holds the handle throws (NoModificationAllowedError) and the save got lost
+    return navigator.locks.request(`webtorrent-container-${infoHash}`, async () => {
     // @ts-ignore
     const access = await (await torrentsDir.getFileHandle(infoHash, { create: true })).createSyncAccessHandle({ mode: 'readwrite' })
     // read whats there
@@ -950,6 +952,7 @@ export default class Webtorrent extends WebWorker() {
     access.flush()
     access.close()
     return torrentContainer
+    })
   }
 
   /**
@@ -964,7 +967,8 @@ export default class Webtorrent extends WebWorker() {
   static async loadTorrentContainers (infoHash = '') {
     /** @type {FileSystemDirectoryHandle} */
     const torrentsDir = await navigator.storage.getDirectory().then(opfsRoot => opfsRoot.getDirectoryHandle('torrents', { create: true }))
-    const readJson = async fileHandle => {
+    // same lock as saveTorrentContainer (shared: reads may run together, never during a save)
+    const readJson = fileHandle => navigator.locks.request(`webtorrent-container-${fileHandle.name}`, { mode: 'shared' }, async () => {
       const access = await fileHandle.createSyncAccessHandle({ mode: 'read-only' })
       const buffer = new Uint8Array(access.getSize())
       access.read(buffer, { at: 0 })
@@ -974,7 +978,7 @@ export default class Webtorrent extends WebWorker() {
       } catch (error) {
         return {}
       }
-    }
+    })
     if (infoHash) {
       return readJson(await torrentsDir.getFileHandle(infoHash, { create: true }))
     } else {

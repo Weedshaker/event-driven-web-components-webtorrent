@@ -739,7 +739,8 @@ export default class Ipfs extends HTMLElement {
     if (this.addProgressMap.has(key)) return this.addProgressMap.get(key)
     const addResult = this._add(file, torrent)
     this.addProgressMap.set(key, addResult)
-    addResult.result.finally(result => this.addProgressMap.delete(key))
+    // cleanup only: the caller handles a rejection of addResult.result, this branch must not become an unhandled one
+    addResult.result.finally(result => this.addProgressMap.delete(key)).catch(() => {})
     return addResult
   }
 
@@ -766,7 +767,8 @@ export default class Ipfs extends HTMLElement {
           file instanceof File
             ? {
                 path: file.name,
-                content: file
+                // the importer takes no Blob/File (InvalidContentError), a stream like createFileListCid
+                content: file.stream()
               }
             : file
         ], blockstore, {
