@@ -388,10 +388,10 @@ export default class Webtorrent extends WebWorker() {
     this.webtorrentPauseEventListener = async event => {
       if (event.detail.pause) {
         event.detail.torrent.pause()
-        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
+        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, true).then(container => event.detail.resolve?.(container))
       } else {
         event.detail.torrent.resume()
-        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, false)
+        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, false).then(container => event.detail.resolve?.(container))
         let addSeedResult
         if (event.detail.torrent?.done && (addSeedResult = await Webtorrent.#torrentMap.get(event.detail.torrent.infoHash)) && addSeedResult.cid) {
           this.dispatchEvent(new CustomEvent('ipfs-seed', {
@@ -410,13 +410,13 @@ export default class Webtorrent extends WebWorker() {
     this.webtorrentPinEventListener = async event => {
       const torrentContainer = (await Webtorrent.#torrentMap.get(event.detail.torrent.infoHash))
       if (event.detail.pinned) {
-        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, true)
+        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, true).then(container => event.detail.resolve?.(container))
         if (torrentContainer) {
           torrentContainer.pinned = true
           Webtorrent.#torrentMap.set(event.detail.torrent.infoHash, Promise.resolve(torrentContainer))
         }
       } else {
-        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, false)
+        this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(event.detail.torrent), undefined, undefined, undefined, undefined, undefined, undefined, false).then(container => event.detail.resolve?.(container))
         if (torrentContainer) {
           torrentContainer.pinned = false
           Webtorrent.#torrentMap.set(event.detail.torrent.infoHash, Promise.resolve(torrentContainer))
@@ -515,9 +515,9 @@ export default class Webtorrent extends WebWorker() {
         // pinned = do not delete: a deleted message (chat-deleted, also from other peers) only removes its added entry, the trash link (webtorrent-deleted) still deletes
         if (!(torrentContainer.pinned && event.type === 'chat-deleted') && (event.detail.infoHash ? event.detail.infoHash === torrentContainer.infoHash : torrentContainer.added?.every(added => added.timestamp === undefined || Number(added.timestamp) === event.detail.timestamp))) {
           await Webtorrent.destroyTorrent(torrent, torrentContainer.infoHash || torrent.infoHash, { destroyStore: true })
-          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, event.detail.deleted === undefined ? 'destroyStore' : event.detail.deleted)
+          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, event.detail.deleted === undefined ? 'destroyStore' : event.detail.deleted).then(container => event.detail.resolve?.(container))
         } else {
-          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, [{ key: 'timestamp', value: event.detail.timestamp }])
+          this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, [{ key: 'timestamp', value: event.detail.timestamp }]).then(container => event.detail.resolve?.(container))
         }
       }
     }
