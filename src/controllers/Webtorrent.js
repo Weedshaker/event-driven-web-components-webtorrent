@@ -534,7 +534,7 @@ export default class Webtorrent extends WebWorker() {
           }
         }))
         if (!torrent || error) continue // one unloadable container may not keep the others from being deleted
-        if (torrentContainer.added?.every(added => added.room === undefined || event.detail.rooms.includes(added.room))) {
+        if (!torrentContainer.pinned && torrentContainer.added?.every(added => added.room === undefined || event.detail.rooms.includes(added.room))) {
           await Webtorrent.destroyTorrent(torrent, torrentContainer.infoHash || torrent.infoHash, { destroyStore: true })
           this.webWorker(Webtorrent.saveTorrentContainer, Webtorrent.extractTorrentSimpleObj(torrent), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'destroyStore')
         } else {
