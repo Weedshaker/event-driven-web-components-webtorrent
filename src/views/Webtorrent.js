@@ -1109,7 +1109,6 @@ export default class Webtorrent extends Intersection() {
           const url = URL.createObjectURL(blob.slice(0, undefined, 'application/octet-stream'))
           const a = document.createElement('a')
           a.href = url
-          a.target = '_blank'
           a.download = this.decryptedFileName || file.name
           a.click()
           URL.revokeObjectURL(url)
