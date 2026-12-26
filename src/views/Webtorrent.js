@@ -1100,6 +1100,21 @@ export default class Webtorrent extends Intersection() {
     if (tagName === 'a') {
       renderTarget.setAttribute('target', '_blank')
       setHref(renderTarget, false)
+      // the blob from render time can be empty (file stream ended early): fresh blob on click, like #download
+      renderTarget.addEventListener('click', event => {
+        event.preventDefault()
+        const currentFile = this.torrent?.files.find(torrentFile => torrentFile.path === file.path) || file
+        this.getBlob(currentFile, keyContainer).then(blob => {
+          if (!blob) return
+          const url = URL.createObjectURL(blob.slice(0, undefined, 'application/octet-stream'))
+          const a = document.createElement('a')
+          a.href = url
+          a.target = '_blank'
+          a.download = this.decryptedFileName || file.name
+          a.click()
+          URL.revokeObjectURL(url)
+        })
+      })
       renderTarget.setAttribute('download', this.decryptedFileName || file.name)
       renderTarget.textContent = this.decryptedFileName || file.name
     } else if (tagName === 'track') {
