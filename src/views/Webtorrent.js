@@ -959,6 +959,9 @@ export default class Webtorrent extends Intersection() {
               }))
             }
             renderTarget.addEventListener('canplay', loadedEventListener, { once: true })
+          } else if (['a', 'track'].includes(renderTarget.tagName.toLowerCase())) {
+            // links and tracks fire no load event: loaded once rendered
+            loadedEventListener()
           } else {
             renderTarget.addEventListener('load', loadedEventListener)
           }
