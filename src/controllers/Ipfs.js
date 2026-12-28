@@ -140,6 +140,13 @@ export default class Ipfs extends HTMLElement {
       })
       if (Array.isArray(result.value)) result.value.forEach(gateway => {
         if (gateway.origin && !gatewayOrigins.includes(gateway.origin)) {
+          // peer gateways saved before the check: same rules as setGateways
+          if (gateway.originated === 'web-seed' || gateway.originated === 'cat') {
+            if (!Ipfs.isPublicHttpsGateway(gateway.origin)) return
+            gatewayOrigins.push(gateway.origin)
+            gateway.supports = (gateway.supports || []).filter(usage => usage !== 'add')
+            return this.gateways.push(gateway)
+          }
           gatewayOrigins.push(gateway.origin)
           this.gateways.unshift(gateway)
         }
@@ -339,6 +346,45 @@ export default class Ipfs extends HTMLElement {
   }
 
   /**
+   * Recomputes the cid of the received bytes with the same settings as the upload (cidVersion, rawLeaves) and compares
+   * a cid made with other settings (other client, cid v1) does not match and gets dropped, safe side
+   *
+   * @param {string} cid
+   * @param {Blob} blob
+   * @returns {Promise<boolean>}
+   */
+  async isCidOf (cid, blob) {
+    if (!cid || typeof cid !== 'string' || !blob) return false
+    // hash only, keep no blocks: the bytes are in memory already
+    const blockstore = {
+      put: async key => key,
+      has: async () => false,
+      get: async () => { throw new Error('blockstore sink') }
+    }
+    try {
+      // @ts-ignore
+      for await (const result of IpfsUnixfsImporter.importer([{
+        path: 'verify',
+        // the importer takes no Blob/File (InvalidContentError), a stream like createFileListCid
+        content: blob.stream()
+      }], blockstore, {
+        cidVersion: this.cidVersion,
+        rawLeaves: this.rawLeaves,
+        wrapWithDirectory: false
+      })) {
+        // importer emits directory entries too sometimes
+        if (!result.path) continue
+        if (result.cid.toString() === cid) return true
+        console.warn('IPFS cid mismatch, dropped what the gateway sent', { cid, got: result.cid.toString() })
+        return false
+      }
+    } catch (error) {
+      console.warn('IPFS cid check failed', error)
+    }
+    return false
+  }
+
+  /**
    * Creates cid for fileList
    *
    * @param {FileList} inputFiles
@@ -511,7 +557,7 @@ export default class Ipfs extends HTMLElement {
       }
       const { result: catChunksPromise, getAbortController: catGetAbortController } = this.cat(cid)
       const { result: fetchResponsePromise, getAbortController: fetchGetAbortController } = this.fetch(cid)
-      catChunksPromise.then(({ chunks, gateway, isAbortError }) => {
+      catChunksPromise.then(async ({ chunks, gateway, isAbortError }) => {
         const doResolveNull = () => {
           if (!isAbortError && gateway) {
             this.setGatewayError(gateway, 'hasError', true)
@@ -519,6 +565,8 @@ export default class Ipfs extends HTMLElement {
           return doResolve(null)
         }
         if (!chunks) return doResolveNull()
+        // a gateway can answer anything, only bytes which hash to the cid count
+        if (!(await this.isCidOf(cid, new Blob(chunks)))) return doResolveNull()
         const text = decodeText(chunks)
         if (isJson) {
           try {
@@ -537,10 +585,13 @@ export default class Ipfs extends HTMLElement {
           }
           return doResolve(null)
         }
-        if (!response) return doResolveNull()
+        if (!response?.ok) return doResolveNull()
         // the body read throws when cat won meanwhile and aborted this fetch
-        const text = await response.clone().text().catch(() => null)
-        if (text === null) return doResolve(null)
+        const blob = await response.clone().blob().catch(() => null)
+        if (blob === null) return doResolve(null)
+        // a gateway can answer anything, only bytes which hash to the cid count
+        if (!(await this.isCidOf(cid, blob))) return doResolveNull()
+        const text = await blob.text()
         if (isJson) {
           try {
             JSON.parse(text)
@@ -588,7 +639,7 @@ export default class Ipfs extends HTMLElement {
       }
       const { result: catChunksPromise, getAbortController: catGetAbortController } = this.cat(cid)
       const { result: fetchResponsePromise, getAbortController: fetchGetAbortController } = this.fetch(cid)
-      catChunksPromise.then(({ chunks, gateway, isAbortError }) => {
+      catChunksPromise.then(async ({ chunks, gateway, isAbortError }) => {
         const doResolveNull = () => {
           if (!isAbortError && gateway) {
             this.setGatewayError(gateway, 'hasError', true)
@@ -596,8 +647,11 @@ export default class Ipfs extends HTMLElement {
           return doResolve(null)
         }
         if (!chunks) return doResolveNull()
+        const file = getFile(chunks, name, type)
+        // a gateway can answer anything, only bytes which hash to the cid count
+        if (!(await this.isCidOf(cid, file))) return doResolveNull()
         fetchGetAbortController().abort()
-        doResolve(getFile(chunks, name, type))
+        doResolve(file)
       })
       fetchResponsePromise.then(async ({ response, gateway, isAbortError }) => {
         const doResolveNull = () => {
@@ -607,10 +661,12 @@ export default class Ipfs extends HTMLElement {
           return doResolve(null)
         }
         if (!response?.ok) return doResolveNull()
-        catGetAbortController().abort()
         // the body read throws when cat won meanwhile and aborted this fetch
         const blob = await response.clone().blob().catch(() => null)
         if (!blob) return doResolve(null)
+        // a gateway can answer anything, only bytes which hash to the cid count, the other race keeps running until then
+        if (!(await this.isCidOf(cid, blob))) return doResolveNull()
+        catGetAbortController().abort()
         doResolve(getFile([blob], name, type))
       })
     })
@@ -889,19 +945,69 @@ export default class Ipfs extends HTMLElement {
    */
   setGateways (gateways, originated = 'seed', supports = ['add', 'cat', 'web-seed', 'fetch']) {
     const gatewaysLength = this.gateways.length
+    // 'web-seed' and 'cat' come from a peer's magnet (tri), 'seed' from the own upload
+    const fromPeer = originated !== 'seed'
     gateways.forEach(gatewayUrl => {
-      if (gatewayUrl &&!this.gateways.some(gateway => gatewayUrl.includes(gateway.origin))) {
-        try {
-          new URL(gatewayUrl)
-          this.gateways.unshift({
-            origin: gatewayUrl,
-            supports,
-            originated
-          })
-        } catch (error) {}
+      const key = Ipfs.gatewayKey(gatewayUrl)
+      if (!key) return
+      // a peer must not point us at localhost or the LAN (Kubo RPC is POST, routers and NAS listen there)
+      if (fromPeer && !Ipfs.isPublicHttpsGateway(gatewayUrl)) return
+      // exact compare: gatewayUrl.includes(gateway.origin) took https://ipfs.io.evil.test (or any url containing a known origin) for ipfs.io
+      if (this.gateways.some(gateway => Ipfs.gatewayKey(gateway.origin) === key)) return
+      const gateway = {
+        origin: key,
+        // a peer's gateway never gets our uploads
+        supports: fromPeer ? supports.filter(usage => usage !== 'add') : supports,
+        originated
+      }
+      // a peer's gateway goes last, it must not take over before the presets
+      if (fromPeer) {
+        this.gateways.push(gateway)
+      } else {
+        this.gateways.unshift(gateway)
       }
     })
     if (gatewaysLength !== this.gateways.length) this.saveGateways()
+  }
+
+  /**
+   * normalized gateway url for the compare: origin plus path, no trailing slash, or null if invalid
+   *
+   * @param {string} gatewayUrl
+   * @returns {string | null}
+   */
+  static gatewayKey (gatewayUrl) {
+    if (!gatewayUrl || typeof gatewayUrl !== 'string') return null
+    try {
+      const url = new URL(gatewayUrl)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+      return `${url.origin}${url.pathname}`.replace(/\/+$/, '')
+    } catch (error) {
+      return null
+    }
+  }
+
+  /**
+   * a gateway from a peer must be https on a public host name, no ip literal, no localhost, no local names
+   *
+   * @param {string} gatewayUrl
+   * @returns {boolean}
+   */
+  static isPublicHttpsGateway (gatewayUrl) {
+    let url
+    try {
+      url = new URL(gatewayUrl)
+    } catch (error) {
+      return false
+    }
+    if (url.protocol !== 'https:' || url.username || url.password) return false
+    // URL normalizes 2130706433, 0x7f.1 etc. to 127.0.0.1 and lowercases
+    const hostname = url.hostname.replace(/\.$/, '')
+    // ip literals: v4 dotted or v6 in brackets, a public gateway uses a name with a certificate
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith('[')) return false
+    if (!hostname.includes('.')) return false
+    if (/(^|\.)(localhost|local|lan|home|internal|intranet|corp|home\.arpa)$/.test(hostname)) return false
+    return true
   }
 
   /**
