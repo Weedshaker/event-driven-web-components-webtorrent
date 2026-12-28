@@ -275,13 +275,13 @@ export default class Webtorrent extends WebWorker() {
           setTimeout(() => resolve(null), 10000)
         })
         const torrentFile = (await getTorrentFilePromiseWithMaxTimeout)?.torrentFile
-        if (torrentFile) {
+        if (torrentFile && await Webtorrent.infoHashOf(torrentFile) === infoHash) {
           torrentId = torrentFile
         } else {
           if (torrentContainer?.torrentFile) torrentId = new Uint8Array(torrentContainer.torrentFile)
           // if ipfs could not cat/fetch the file within the timeout, we would digest it later and reset the torrent with destroyOpts=true
-          getTorrentFilePromise.then(result => {
-            if (result?.torrentFile && !torrent?.torrentFile) {
+          getTorrentFilePromise.then(async result => {
+            if (result?.torrentFile && !torrent?.torrentFile && await Webtorrent.infoHashOf(result.torrentFile) === infoHash) {
               this.webtorrentAddEventListener({
                 detail: {
                   torrentId: event.detail.torrentId,
@@ -758,6 +758,52 @@ export default class Webtorrent extends WebWorker() {
     this.clientPromise.done = false
     // @ts-ignore
     this.clientPromise.finally(() => (this.clientPromise.done = true))
+  }
+
+  /**
+   * The infoHash of a torrent file: sha-1 of its bencoded info dict (hex, lower case). A torrent file from ipfs (any gateway, also a
+   * peer's tri) must match the magnet's xt, else the gateway could swap the files behind someone's message.
+   *
+   * @static
+   * @param {Blob|Uint8Array} torrentFile
+   * @returns {Promise<string|null>} null when it is no valid torrent file
+   */
+  static async infoHashOf (torrentFile) {
+    try {
+      const bytes = torrentFile instanceof Uint8Array ? torrentFile : new Uint8Array(await torrentFile.arrayBuffer())
+      const at = (index, char) => {
+        const found = bytes.indexOf(char, index)
+        if (found === -1) throw new Error('no torrent file')
+        return found
+      }
+      // the index right after the bencoded value at index: i<n>e, l…e, d…e, <length>:<bytes>
+      const skip = index => {
+        if (index >= bytes.length) throw new Error('no torrent file')
+        if (bytes[index] === 0x69) return at(index, 0x65) + 1
+        if (bytes[index] === 0x6c || bytes[index] === 0x64) {
+          index++
+          while (bytes[index] !== 0x65) index = skip(index)
+          return index + 1
+        }
+        const colon = at(index, 0x3a)
+        const length = Number(new TextDecoder().decode(bytes.subarray(index, colon)))
+        if (!Number.isInteger(length) || length < 0) throw new Error('no torrent file')
+        return colon + 1 + length
+      }
+      if (bytes[0] !== 0x64) return null
+      let index = 1
+      while (bytes[index] !== 0x65) {
+        const keyEnd = skip(index)
+        const valueEnd = skip(keyEnd)
+        if (new TextDecoder().decode(bytes.subarray(at(index, 0x3a) + 1, keyEnd)) === 'info') {
+          return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', bytes.subarray(keyEnd, valueEnd))), byte => byte.toString(16).padStart(2, '0')).join('')
+        }
+        index = valueEnd
+      }
+      return null
+    } catch (error) {
+      return null
+    }
   }
 
   onInfoHash (torrent, uid, room, cid, expectedInfoHash, resetResume) {
