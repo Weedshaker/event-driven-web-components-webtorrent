@@ -473,29 +473,6 @@ export default class Webtorrent extends WebWorker() {
       }
     }
 
-    const fileErrorTorrentId = []
-    let fileErrorTimestamp = Date.now()
-    this.webtorrentViewFileErrorEventListener = event => {
-      // not form the same torrent/torrentId
-      if (event.detail?.torrentId && !fileErrorTorrentId.includes(event.detail.torrentId)) {
-        if (!event.detail?.wasStreaming) {
-          // not streaming, file errors within 2s do not check if stalled
-          this.reset(!(fileErrorTimestamp + 2000 < Date.now())
-          )
-        }
-        fileErrorTimestamp = Date.now()
-        fileErrorTorrentId.push(event.detail.torrentId)
-      }
-    }
-
-    const torrentErrorTorrentId = []
-    this.webtorrentViewTorrentErrorEventListener = event => {
-      if (event.detail?.torrentId && !torrentErrorTorrentId.includes(event.detail.torrentId)) {
-        this.reset(true)
-        torrentErrorTorrentId.push(event.detail.torrentId)
-      }
-    }
-
     // chat message got deleted, for that find the torrent and delete it
     this.chatDeletedEventListener = async event => {
       const torrentContainers = (await this.webWorker(Webtorrent.loadTorrentContainers))
@@ -673,8 +650,6 @@ export default class Webtorrent extends WebWorker() {
     this.globalEventTarget.addEventListener(`${this.namespace}pause`, this.webtorrentPauseEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}pin`, this.webtorrentPinEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}view-is-stalled`, this.webtorrentViewIsStalledEventListener)
-    this.globalEventTarget.addEventListener(`${this.namespace}view-file-error`, this.webtorrentViewFileErrorEventListener)
-    this.globalEventTarget.addEventListener(`${this.namespace}view-torrent-error`, this.webtorrentViewTorrentErrorEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}view-reset-link-click`, this.webtorrentViewResetLinkClickEventListener)
     this.globalEventTarget.addEventListener(`${this.namespace}get-all-torrent-containers`, this.getAllTorrentContainersEventListener)
     this.addEventListener('chat-deleted', this.chatDeletedEventListener)
@@ -701,8 +676,6 @@ export default class Webtorrent extends WebWorker() {
     this.globalEventTarget.removeEventListener(`${this.namespace}pause`, this.webtorrentPauseEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}pin`, this.webtorrentPinEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}view-is-stalled`, this.webtorrentViewIsStalledEventListener)
-    this.globalEventTarget.removeEventListener(`${this.namespace}view-file-error`, this.webtorrentViewFileErrorEventListener)
-    this.globalEventTarget.removeEventListener(`${this.namespace}view-torrent-error`, this.webtorrentViewTorrentErrorEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}view-reset-link-click`, this.webtorrentViewResetLinkClickEventListener)
     this.globalEventTarget.removeEventListener(`${this.namespace}get-all-torrent-containers`, this.getAllTorrentContainersEventListener)
     this.removeEventListener('chat-deleted', this.chatDeletedEventListener)

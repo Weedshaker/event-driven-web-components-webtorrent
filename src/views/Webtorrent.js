@@ -816,6 +816,8 @@ export default class Webtorrent extends Intersection() {
         this.removeAttribute('deleting')
       }
       if (this.hasAttribute('request-key')) return
+      // each render adds its listeners to the same torrent: drop the previous render's, else one error triggers one renderTorrent per render
+      this.removeTorrentListeners?.()
       torrent.on('error', this.torrentErrorEventListener)
       const doneFunc = () => {
         if (!this.detailsManualInteraction) this.details.removeAttribute('open')
@@ -829,6 +831,15 @@ export default class Webtorrent extends Intersection() {
       torrent.on('download', activityFunc)
       torrent.on('upload', activityFunc)
       torrent.on('wire', activityFunc)
+      this.removeTorrentListeners = () => {
+        torrent.removeListener('error', this.torrentErrorEventListener)
+        torrent.removeListener('done', doneFunc)
+        torrent.removeListener('download', activityFunc)
+        torrent.removeListener('upload', activityFunc)
+        torrent.removeListener('wire', activityFunc)
+        // renderFiles is declared below, the next render calls this after the whole (sync) callback ran
+        torrent.removeListener('ready', renderFiles)
+      }
       let videosPlaying = []
       this.fileNameEl.textContent = this.decryptedFileName || torrent.name
       if (pinned) {
