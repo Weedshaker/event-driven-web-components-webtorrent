@@ -846,7 +846,8 @@ export default class Webtorrent extends Intersection() {
           }
           // is torrent stalled without activity for some time?
           // is it the first torrent render and no metadata after first activity for some time?
-          if (!torrent.done && !torrent.paused && torrent.numPeers > 0 && !torrent.downloadSpeed && !torrent.uploadSpeed && ((lastActivity + this.stallTimeout) < Date.now() || (this.renderedTorrent <= 3 && !torrent.metadata && (firstActivity + this.stallTimeout) < Date.now()))) {
+          // also without peers: then only the ipfs fallback (view-is-stalled → ipfs-cat) can still load it
+          if (!torrent.done && !torrent.paused && !torrent.downloadSpeed && !torrent.uploadSpeed && ((lastActivity + this.stallTimeout) < Date.now() || (this.renderedTorrent <= 3 && !torrent.metadata && (firstActivity + this.stallTimeout) < Date.now()))) {
             if (!torrent.metadata && this.renderedTorrent === 2) {
               this.renderTorrent(true)
             } else {

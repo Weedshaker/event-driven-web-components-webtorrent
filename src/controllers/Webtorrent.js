@@ -270,35 +270,30 @@ export default class Webtorrent extends WebWorker() {
           cancelable: true,
           composed: true
         })))
-        const getTorrentFilePromiseWithMaxTimeout = new Promise(resolve => {
-          getTorrentFilePromise.then(result => resolve(result))
-          setTimeout(() => resolve(null), 10000)
+        // don't wait for ipfs (up to 10 s with hanging gateways): the magnet starts now, peers send the metadata
+        if (torrentContainer?.torrentFile) torrentId = new Uint8Array(torrentContainer.torrentFile)
+        // if ipfs gets the torrent file later, we digest it and reset the torrent with destroyOpts=true
+        getTorrentFilePromise.then(async result => {
+          // metadata, not torrentFile: webtorrent sets torrentFile for a bare magnet too (lib/torrent.js:364, without info)
+          if (result?.torrentFile && await Webtorrent.infoHashOf(result.torrentFile) === infoHash && !torrent?.metadata) {
+            this.webtorrentAddEventListener({
+              detail: {
+                torrentId: event.detail.torrentId,
+                uid: event.detail.uid,
+                room: event.detail.room,
+                resetResume: event.detail.resetResume,
+                force: event.detail.force,
+                opts: event.detail.opts,
+                isSelf: event.detail.isSelf,
+                timestamp: event.detail.timestamp,
+                destroyOpts: true,
+                torrentFile: result.torrentFile,
+                // the view listens to webtorrent-<infoHash> and renders the new torrent at once (else only its 2 s interval sees the old one destroyed)
+                name: `${this.namespace}${infoHash}`
+              }
+            })
+          }
         })
-        const torrentFile = (await getTorrentFilePromiseWithMaxTimeout)?.torrentFile
-        if (torrentFile && await Webtorrent.infoHashOf(torrentFile) === infoHash) {
-          torrentId = torrentFile
-        } else {
-          if (torrentContainer?.torrentFile) torrentId = new Uint8Array(torrentContainer.torrentFile)
-          // if ipfs could not cat/fetch the file within the timeout, we would digest it later and reset the torrent with destroyOpts=true
-          getTorrentFilePromise.then(async result => {
-            if (result?.torrentFile && !torrent?.torrentFile && await Webtorrent.infoHashOf(result.torrentFile) === infoHash) {
-              this.webtorrentAddEventListener({
-                detail: {
-                  torrentId: event.detail.torrentId,
-                  uid: event.detail.uid,
-                  room: event.detail.room,
-                  resetResume: event.detail.resetResume,
-                  force: event.detail.force,
-                  opts: event.detail.opts,
-                  isSelf: event.detail.isSelf,
-                  timestamp: event.detail.timestamp,
-                  destroyOpts: true,
-                  torrentFile: result.torrentFile
-                }
-              })
-            }
-          })
-        }
       }
       const opts = Object.assign(event.detail.opts || {}, structuredClone(await this.addOpts))
       webtorrentTrackers.forEach(trackerUrl => {
@@ -469,7 +464,8 @@ export default class Webtorrent extends WebWorker() {
                   infoHash: (torrentContainer.torrent || event.detail.torrent).infoHash
                 }
               })
-            } else {
+            // a client reset only helps with peers to reconnect to; without any it would only restart every torrent each stall round
+            } else if ((torrentContainer.torrent || event.detail.torrent).numPeers) {
               this.reset()
             }
           })

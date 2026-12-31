@@ -21,7 +21,8 @@ const IpfsServiceWorker = (ChosenExtend = class {}) => class IpfsServiceWorker e
     // open end (bytes=start-) reads to the file end; bytes=0-0 is one byte, not an open end
     const end = range[2] === '' ? file.length - 1 : Math.min(Number(range[2]), file.length - 1)
     if (start > end) return event.respondWith(new Response('Range not satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${file.length}` } })) || true
-    return event.respondWith(IpfsServiceWorker.fetchRange(`${directoryRoot}/${file.cid}`, start, end, file.length)) || true
+    // event.request.signal: webconn's abort (60 s timeout, torrent destroyed) also stops the gateway request
+    return event.respondWith(IpfsServiceWorker.fetchRange(`${directoryRoot}/${file.cid}`, start, end, file.length, event.request.signal)) || true
   }
 
   // the file by name (multi file torrent) or the only one. The metadata comes from the magnet's fileList.json (anyone can write it), so only a plain cid goes into the gateway url (no ../ or ?)
@@ -33,9 +34,9 @@ const IpfsServiceWorker = (ChosenExtend = class {}) => class IpfsServiceWorker e
   }
 
   // one gateway request per web seed request, its body piped through: backpressure and abort come with the stream, nothing is buffered here
-  static async fetchRange (url, start, end, length) {
+  static async fetchRange (url, start, end, length, signal) {
     try {
-      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end}` } })
+      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal })
       // a 200 is the whole file: as answer to one block it is wrong data and downloads the whole file for every block
       if (response.status !== 206) {
         response.body?.cancel().catch(() => {})

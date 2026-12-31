@@ -45,6 +45,8 @@ export default class Ipfs extends HTMLElement {
     // set attribute namespace
     this.namespace = this.getAttribute('namespace') || 'ipfs-'
     this.generalRequestTimeout = 1000000
+    // cat/fetch: a gateway without an answer by then gets skipped for the next one (generalRequestTimeout is for the uploads)
+    this.firstByteTimeout = this.hasAttribute('first-byte-timeout') ? Number(this.getAttribute('first-byte-timeout')) : 15000
     /** @type {GATEWAY[]} */
     this.gateways = this.hasAttribute('preset-gateways')
       ? [
@@ -54,7 +56,7 @@ export default class Ipfs extends HTMLElement {
           },
           {
             origin: 'https://dcn-web.peerweb.site',
-            supports: ['fetch']
+            supports: ['fetch', 'web-seed']
           },
           {
             origin: 'https://ipfs.oversas.org',
@@ -690,29 +692,46 @@ export default class Ipfs extends HTMLElement {
    * cat resp. download through ipfs client
    *
    * @param {string} cid
+   * @param {GATEWAY[]} tried
    * @returns {{result: Promise<{chunks: any[]|null, gateway:GATEWAY|null, isAbortError?:boolean}>, getAbortController: () => AbortController}}
    */
-  _cat (cid) {
-    let abortController = new AbortController()
+  _cat (cid, tried = []) {
+    const abortController = new AbortController()
+    // the retry's controller: getAbortController must reach the gateway asked last, not only the first retry
+    let getAbortController = () => abortController
     const func = async () => {
-      const gatewayResult = this.getGateway('cat')
+      const gatewayResult = this.getGateway('cat', false, tried)
       if (gatewayResult.gateway?.client) {
         const client = gatewayResult.gateway.client
+        let timedOut = false
+        // no first chunk within firstByteTimeout: ask the next gateway (a slow body after that is fine)
+        const timeoutId = setTimeout(() => {
+          timedOut = true
+          abortController.abort()
+        }, this.firstByteTimeout)
         try {
           const chunks = []
           for await (const chunk of client.cat(cid, { signal: abortController.signal })) {
+            clearTimeout(timeoutId)
             chunks.push(chunk)
           }
+          clearTimeout(timeoutId)
           this.setGatewayError(gatewayResult.gateway, 'hasError', false)
           return { chunks, gateway: gatewayResult.gateway }
         } catch (error) {
-          if (error.name === 'AbortError') {
+          clearTimeout(timeoutId)
+          if (error.name === 'AbortError' && !timedOut) {
             return { chunks: null, gateway: gatewayResult.gateway, isAbortError: true }
+          } else if (error.name === 'HTTPError') {
+            // the gateway answered with a status (block not found, 404/500 for this cid): not there (yet), no gateway error, ask the next one
+            const catResult = this._cat(cid, [...tried, gatewayResult.gateway])
+            getAbortController = catResult.getAbortController
+            return catResult.result
           } else {
             this.setGatewayError(gatewayResult.gateway, 'hasError', true)
             if (!gatewayResult.ignoreError) {
-              const catResult = this._cat(cid)
-              abortController = catResult.getAbortController()
+              const catResult = this._cat(cid, tried)
+              getAbortController = catResult.getAbortController
               return catResult.result
             } else {
               return { chunks: null, gateway: gatewayResult.gateway }
@@ -724,7 +743,7 @@ export default class Ipfs extends HTMLElement {
         return { chunks: null, gateway: null }
       }
     }
-    return { result: this.resolveWhenOnline(func), getAbortController: () => abortController }
+    return { result: this.resolveWhenOnline(func), getAbortController: () => getAbortController() }
   }
 
   /**
@@ -745,25 +764,44 @@ export default class Ipfs extends HTMLElement {
    * fetch resp. download through ipfs client
    *
    * @param {string} cid
+   * @param {GATEWAY[]} tried
    * @returns {{result: Promise<{response: Response|null, gateway:GATEWAY|null, isAbortError?:boolean}>, getAbortController: () => AbortController}}
    */
-  _fetch (cid) {
-    let abortController = new AbortController()
+  _fetch (cid, tried = []) {
+    const abortController = new AbortController()
+    // the retry's controller: getAbortController must reach the gateway asked last, not only the first retry
+    let getAbortController = () => abortController
     const func = () => {
-      const gatewayResult = this.getGateway('fetch')
+      const gatewayResult = this.getGateway('fetch', false, tried)
       if (gatewayResult.gateway) {
+        let timedOut = false
+        // no response within firstByteTimeout: ask the next gateway (the body may take longer, the timer stops at the headers)
+        const timeoutId = setTimeout(() => {
+          timedOut = true
+          abortController.abort()
+        }, this.firstByteTimeout)
         return fetch(`${gatewayResult.gateway.origin}/ipfs/${cid}`, { signal: abortController.signal }).then(response => {
+          clearTimeout(timeoutId)
           this.setGatewayError(gatewayResult.gateway, 'hasError', false)
+          // not there (yet) on this gateway (404, 5xx): no gateway error, ask the next one
+          if (!response.ok) {
+            response.body?.cancel().catch(() => {})
+            // @ts-ignore
+            const fetchResult = this._fetch(cid, [...tried, gatewayResult.gateway])
+            getAbortController = fetchResult.getAbortController
+            return fetchResult.result
+          }
           return { response, gateway: gatewayResult.gateway }
           // @ts-ignore
         }).catch(error => {
-          if (error.name === 'AbortError') {
+          clearTimeout(timeoutId)
+          if (error.name === 'AbortError' && !timedOut) {
             return { response: null, gateway: gatewayResult.gateway, isAbortError: true }
           } else {
             this.setGatewayError(gatewayResult.gateway, 'hasError', true)
             if (!gatewayResult.ignoreError) {
-              const fetchResult = this._fetch(cid)
-              abortController = fetchResult.getAbortController()
+              const fetchResult = this._fetch(cid, tried)
+              getAbortController = fetchResult.getAbortController
               return fetchResult.result
             } else {
               return { response: null, gateway: gatewayResult.gateway }
@@ -775,7 +813,7 @@ export default class Ipfs extends HTMLElement {
         return Promise.resolve({ response: null, gateway: null })
       }
     }
-    return { result: this.resolveWhenOnline(func), getAbortController: () => abortController }
+    return { result: this.resolveWhenOnline(func), getAbortController: () => getAbortController() }
   }
 
   /**
@@ -1015,12 +1053,13 @@ export default class Ipfs extends HTMLElement {
    *
    * @param {'add'|'cat'|'web-seed'|'fetch'} usage
    * @param {boolean} [ignoreError=false]
+   * @param {GATEWAY[]} [exclude=[]] already asked for this request
    * @returns {{gateway: GATEWAY | null, ignoreError: boolean}}
    */
-  getGateway (usage, ignoreError = false) {
+  getGateway (usage, ignoreError = false, exclude = []) {
     const gatewaysFiltered = this.gateways.filter(gateway => (usage === 'add' ? !gateway.hasAddError : !gateway.hasError))
     const findGatewayFunc = gateway => {
-      if (!gateway.supports.includes(usage)) return false
+      if (!gateway.supports.includes(usage) || exclude.some(excluded => excluded.origin === gateway.origin)) return false
       // KuboRpcClient is only used for add and cat
       if (!gateway.client && ['add', 'cat'].includes(usage)) {
         // @ts-ignore
@@ -1047,7 +1086,7 @@ export default class Ipfs extends HTMLElement {
       ? { gateway, ignoreError }
       : ignoreError
         ? { gateway: null, ignoreError }
-        : this.getGateway(usage, true)
+        : this.getGateway(usage, true, exclude)
   }
 
   saveGateways () {
@@ -1078,10 +1117,11 @@ export default class Ipfs extends HTMLElement {
   }
 
   // TODO: distinguish error like "413 Request Entity Too Large". to decide if gateways error flag shall be set or how to handle, this is going to be covered by the upload dialog.
-  // TODO: Note: At the moment we just only set error true, for a gateway to be cleared it has to occur that no more other error false gateways exist, then getGateway clears all errors.
   setGatewayError (gateway, propName, flag) {
-    if (gateway[propName] === flag) return
-    if (flag) gateway[propName] = flag
+    // undefined counts as false, else every first success saves
+    if (!!gateway[propName] === flag) return
+    // a gateway that answers again is fine again (only setting true kept it banned, also across sessions through saveGateways)
+    gateway[propName] = flag
     this.saveGateways()
   }
 
