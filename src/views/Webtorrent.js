@@ -1131,7 +1131,8 @@ export default class Webtorrent extends Intersection() {
       renderTarget.prepend(a)
       // here we can consider tagName !== 'video' instead of (!this.hadFileError && !this.wasStreaming), which still makes videos trying to stream decrypt, which does not work, then fail and rerender
       if (streamToServerReadyPromise.done && tagName !== 'embed' && tagName !== 'iframe' && (!this.hadFileError && !this.wasStreaming)) {
-        file.streamTo(renderTarget)
+        // own url per torrent render (the server reads only the pathname): with file.streamTo's same url the browser joins the new img to the old one's request, which hangs on the destroyed torrent
+        renderTarget.src = `${file.streamURL}?render=${this.renderedTorrent}`
       } else {
         if (tagName === 'iframe') renderTarget.setAttribute('sandbox', 'allow-scripts')
         const blob = await this.getBlob(file, keyContainer)
