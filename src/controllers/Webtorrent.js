@@ -635,7 +635,7 @@ export default class Webtorrent extends WebWorker() {
         composed: true
       }))
       // resume opfs saved, pinned and not paused torrentContainers
-      const torrentContainers = (await this.webWorker(Webtorrent.loadTorrentContainers)).filter(torrentContainer => torrentContainer.pinned && !torrentContainer.paused && !torrentContainer.deleted)
+      const torrentContainers = (await this.webWorker(Webtorrent.loadTorrentContainers).catch(() => [])).filter(torrentContainer => torrentContainer.pinned && !torrentContainer.paused && !torrentContainer.deleted)
       for (const torrentContainer of torrentContainers) {
         this.webtorrentAddEventListener({
           detail: {
