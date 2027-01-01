@@ -828,13 +828,16 @@ export default class Webtorrent extends Intersection() {
       const firstActivity = Date.now()
       let lastActivity = Date.now()
       const activityFunc = this.activityFunc = () => (lastActivity = Date.now())
-      torrent.on('download', activityFunc)
+      // 'download' counts every wire byte: a failed web seed's retry 'have' (9 bytes, every 10 s) would keep the stall check awake
+      let lastDownloaded = torrent.downloaded
+      const downloadFunc = () => lastDownloaded !== (lastDownloaded = torrent.downloaded) && activityFunc()
+      torrent.on('download', downloadFunc)
       torrent.on('upload', activityFunc)
       torrent.on('wire', activityFunc)
       this.removeTorrentListeners = () => {
         torrent.removeListener('error', this.torrentErrorEventListener)
         torrent.removeListener('done', doneFunc)
-        torrent.removeListener('download', activityFunc)
+        torrent.removeListener('download', downloadFunc)
         torrent.removeListener('upload', activityFunc)
         torrent.removeListener('wire', activityFunc)
         // renderFiles is declared below, the next render calls this after the whole (sync) callback ran
@@ -858,7 +861,8 @@ export default class Webtorrent extends Intersection() {
           // is torrent stalled without activity for some time?
           // is it the first torrent render and no metadata after first activity for some time?
           // also without peers: then only the ipfs fallback (view-is-stalled → ipfs-cat) can still load it
-          if (!torrent.done && !torrent.paused && !torrent.downloadSpeed && !torrent.uploadSpeed && ((lastActivity + this.stallTimeout) < Date.now() || (this.renderedTorrent <= 3 && !torrent.metadata && (firstActivity + this.stallTimeout) < Date.now()))) {
+          // no downloadSpeed: it also counts wire bytes (web seed retry 'have'); real data keeps lastActivity fresh through downloadFunc
+          if (!torrent.done && !torrent.paused && !torrent.uploadSpeed &&((lastActivity + this.stallTimeout) < Date.now() || (this.renderedTorrent <= 3 && !torrent.metadata && (firstActivity + this.stallTimeout) < Date.now()))) {
             if (!torrent.metadata && this.renderedTorrent === 2) {
               this.renderTorrent(true)
             } else {
