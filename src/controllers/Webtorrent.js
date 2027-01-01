@@ -545,6 +545,11 @@ export default class Webtorrent extends WebWorker() {
       navigator.serviceWorker.ready.then(controller => {
         const createServer = () => {
           if (controller.active?.state === 'activated') {
+            // Shift+F5: the page is not controlled, streamURL would miss the service worker; ready once it claimed us
+            if (!navigator.serviceWorker.controller) {
+              navigator.serviceWorker.addEventListener('controllerchange', event => createServer(), { once: true })
+              return controller.active.postMessage('claim')
+            }
             client.createServer({ controller })
             isStreamToServerReadyResolve(controller)
           } else {
