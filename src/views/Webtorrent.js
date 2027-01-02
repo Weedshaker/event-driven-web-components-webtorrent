@@ -944,6 +944,8 @@ export default class Webtorrent extends Intersection() {
         }
         this.webtorrentTargetElements.forEach(({ renderTarget }) => {
           const loadedEventListener = event => {
+            // the file loaded (img load / media canplay, not the link fallback): the error overlay is healed
+            if (event) this.removeAttribute('error')
             this.updateHeight().then(() => this.removeAttribute('updating'))
             this.dispatchEvent(new CustomEvent(`${this.namespace}load`, {
               detail: {
